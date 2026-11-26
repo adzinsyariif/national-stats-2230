@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e2a33">
+<title>DataNusantara — Indonesia in Numbers</title>
+<meta name="description" content="Indonesia's national statistics portal: population, economy, labour, health and regional data with sources and years on every figure.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header class="masthead">
+  <div class="mast-inner">
+    <a class="brand" href="#/" aria-label="DataNusantara home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 34 34" role="img" aria-hidden="true"><rect x="1" y="1" width="32" height="32" rx="7" fill="#0e7c6b"/><path d="M7 24 L13 13 L18 19 L23 10 L28 16" fill="none" stroke="#f7f5ef" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="10" r="2.4" fill="#e9a13b"/></svg>
+      </span>
+      <span class="brand-text">
+        <span class="brand-name">DataNusantara</span>
+        <span class="brand-sub">Indonesia in Numbers · National Statistics Portal</span>
+      </span>
+    </a>
+    <div class="mast-tools">
+      <label class="searchbox">
+        <span class="sr-only">Search indicators</span>
+        <input id="global-search" type="search" name="q" placeholder="Search indicators… e.g. inflation" autocomplete="off">
+      </label>
+      <label class="yearbox">
+        <span>Year</span>
+        <select id="global-year" aria-label="Reference year"></select>
+      </label>
+    </div>
+  </div>
+  <nav class="mainnav" aria-label="Main">
+    <a href="#/" data-nav="home">Dashboard</a>
+    <a href="#/indicators" data-nav="indicators">All indicators</a>
+    <a href="#/regions" data-nav="regions">Provinces</a>
+    <a href="#/releases" data-nav="releases">Latest releases</a>
+    <a href="#/methodology" data-nav="methodology">Sources &amp; methods</a>
+  </nav>
+</header>
+
+<main id="main" tabindex="-1"></main>
+
+<footer class="sitefoot">
+  <div class="foot-inner">
+    <p><strong>DataNusantara</strong> is an independent presentation of official Indonesian statistics. Every figure carries its reference year and source agency; see <a href="#/methodology">Sources &amp; methods</a> for definitions and revision notes.</p>
+    <p class="foot-meta">Sources: BPS-Statistics Indonesia · Bank Indonesia · Ministry of Health (SSGI) · APJII · World Bank WDI. Data embedded in this site; no network needed. Last updated 26 November 2026.</p>
+  </div>
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
