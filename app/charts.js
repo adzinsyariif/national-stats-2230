@@ -1,15 +1,15 @@
-// Chart builders — pure SVG strings, no libraries, no network.
-// Every chart draws from the embedded dataset in data.js.
+// Hand-rolled SVG charts for DataNusantara. Every chart is a pure function
+// from data to an SVG string: no canvas, no library, nothing fetched.
 
-const TEAL = "#0e7c6b";
-const AMBER = "#e9a13b";
-const RED = "#d94f30";
-const INK = "#0e2a33";
-const GRID = "#e3dcc9";
-const AXIS_TEXT = "#5c6b6e";
+export const TEAL = "#0e7c6b";
+export const AMBER = "#e9a13b";
+export const RED = "#c2452d";
+export const INK = "#0e2a33";
+export const SLATE = "#5b7d8a";
+export const CHART_COLORS = { TEAL, AMBER, RED, INK, SLATE };
 
 function esc(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
 function niceTicks(min, max, count) {
@@ -17,14 +17,13 @@ function niceTicks(min, max, count) {
   const span = max - min;
   const step0 = span / count;
   const mag = Math.pow(10, Math.floor(Math.log10(step0)));
-  let step = mag;
-  if (step0 / mag >= 5) step = 5 * mag;
-  else if (step0 / mag >= 2) step = 2 * mag;
+  const norm = step0 / mag;
+  const step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
   const lo = Math.floor(min / step) * step;
   const hi = Math.ceil(max / step) * step;
   const ticks = [];
   for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Math.round(v * 1000) / 1000);
-  return { lo, hi, ticks };
+  return { ticks, lo, hi };
 }
 
 function fmtTick(v) {
@@ -33,117 +32,134 @@ function fmtTick(v) {
   return String(Math.round(v * 100) / 100);
 }
 
-// Line chart with one or two series. series: [{label, color, values:[...]}]
-export function lineChart({ labels, series, width = 640, height = 280, yLabel = "", zeroLine = false }) {
-  const padL = 52, padR = 14, padT = 14, padB = 30;
-  const plotW = width - padL - padR, plotH = height - padT - padB;
-  let min = Infinity, max = -Infinity;
-  for (const s of series) for (const v of s.values) { if (v < min) min = v; if (v > max) max = v; }
+const PAD = { l: 46, r: 14, t: 12, b: 26 };
+
+// Multi-series line chart. series: [{label, color, values[]}], labels: x labels.
+export function lineChart({ labels, series, width = 640, height = 280, zeroLine = false }) {
+  const all = series.flatMap((s) => s.values);
+  let min = Math.min(...all), max = Math.max(...all);
   if (zeroLine) { min = Math.min(min, 0); max = Math.max(max, 0); }
-  const { lo, hi, ticks } = niceTicks(min, max, 4);
-  const x = (i) => padL + (labels.length === 1 ? plotW / 2 : (i / (labels.length - 1)) * plotW);
-  const y = (v) => padT + plotH - ((v - lo) / (hi - lo)) * plotH;
-  let out = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${esc(yLabel || "line chart")}">`;
+  const { ticks, lo, hi } = niceTicks(min, max, 5);
+  const iw = width - PAD.l - PAD.r, ih = height - PAD.t - PAD.b;
+  const x = (i) => PAD.l + (labels.length === 1 ? iw / 2 : (i / (labels.length - 1)) * iw);
+  const y = (v) => PAD.t + ih - ((v - lo) / (hi - lo)) * ih;
+  let out = `<svg viewBox="0 0 ${width} ${height}" role="img" class="chart" preserveAspectRatio="xMidYMid meet">`;
   for (const t of ticks) {
-    out += `<line x1="${padL}" y1="${y(t)}" x2="${width - padR}" y2="${y(t)}" stroke="${GRID}" stroke-width="1"/>`;
-    out += `<text x="${padL - 7}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="${AXIS_TEXT}">${esc(fmtTick(t))}</text>`;
+    out += `<line x1="${PAD.l}" y1="${y(t)}" x2="${width - PAD.r}" y2="${y(t)}" class="grid"/>`;
+    out += `<text x="${PAD.l - 7}" y="${y(t) + 4}" class="tick" text-anchor="end">${esc(fmtTick(t))}</text>`;
   }
   if (zeroLine && lo < 0 && hi > 0) {
-    out += `<line x1="${padL}" y1="${y(0)}" x2="${width - padR}" y2="${y(0)}" stroke="#9b8f6e" stroke-width="1.2"/>`;
+    out += `<line x1="${PAD.l}" y1="${y(0)}" x2="${width - PAD.r}" y2="${y(0)}" class="zero"/>`;
   }
   labels.forEach((lab, i) => {
-    out += `<text x="${x(i)}" y="${height - 8}" text-anchor="middle" font-size="11" fill="${AXIS_TEXT}">${esc(lab)}</text>`;
+    out += `<text x="${x(i)}" y="${height - 7}" class="tick" text-anchor="middle">${esc(lab)}</text>`;
   });
   for (const s of series) {
     const pts = s.values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-    out += `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+    out += `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
     s.values.forEach((v, i) => {
-      out += `<circle cx="${x(i)}" cy="${y(v)}" r="3.4" fill="${s.color}"><title>${esc(s.label)} ${esc(labels[i])}: ${esc(fmtTick(v))}</title></circle>`;
+      out += `<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="${s.color}"><title>${esc(s.label)} ${esc(labels[i])}: ${esc(fmtTick(v))}</title></circle>`;
     });
     const last = s.values[s.values.length - 1];
-    out += `<text x="${x(s.values.length - 1) - 4}" y="${y(last) - 9}" text-anchor="end" font-size="12" font-weight="700" fill="${s.color}">${esc(fmtTick(last))}</text>`;
+    out += `<text x="${x(s.values.length - 1) - 4}" y="${y(last) - 8}" class="lastval" fill="${s.color}" text-anchor="end">${esc(fmtTick(last))}</text>`;
   }
   out += "</svg>";
   return out;
 }
 
-// Vertical bar chart. values may be negative (bars drawn from zero).
-export function barChart({ labels, values, color = TEAL, width = 640, height = 260, highlightLast = true }) {
-  const padL = 52, padR = 14, padT = 16, padB = 30;
-  const plotW = width - padL - padR, plotH = height - padT - padB;
-  let min = Math.min(0, ...values), max = Math.max(0, ...values);
-  const { lo, hi, ticks } = niceTicks(min, max, 4);
-  const y = (v) => padT + plotH - ((v - lo) / (hi - lo)) * plotH;
-  const slot = plotW / values.length;
-  const barW = Math.min(44, slot * 0.62);
-  let out = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="bar chart">`;
+// Vertical bar chart with the last bar highlighted.
+export function barChart({ labels, values, color = TEAL, width = 640, height = 260, highlightLast = true, valueFmt = fmtTick }) {
+  const min = Math.min(0, ...values), max = Math.max(...values);
+  const { ticks, lo, hi } = niceTicks(min, max, 4);
+  const iw = width - PAD.l - PAD.r, ih = height - PAD.t - PAD.b;
+  const slot = iw / values.length;
+  const bw = Math.min(56, slot * 0.62);
+  const y = (v) => PAD.t + ih - ((v - lo) / (hi - lo)) * ih;
+  let out = `<svg viewBox="0 0 ${width} ${height}" role="img" class="chart" preserveAspectRatio="xMidYMid meet">`;
   for (const t of ticks) {
-    out += `<line x1="${padL}" y1="${y(t)}" x2="${width - padR}" y2="${y(t)}" stroke="${GRID}" stroke-width="1"/>`;
-    out += `<text x="${padL - 7}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="${AXIS_TEXT}">${esc(fmtTick(t))}</text>`;
+    out += `<line x1="${PAD.l}" y1="${y(t)}" x2="${width - PAD.r}" y2="${y(t)}" class="grid"/>`;
+    out += `<text x="${PAD.l - 7}" y="${y(t) + 4}" class="tick" text-anchor="end">${esc(fmtTick(t))}</text>`;
   }
   values.forEach((v, i) => {
-    const cx = padL + slot * i + slot / 2;
+    const cx = PAD.l + slot * i + slot / 2;
     const top = y(Math.max(v, 0)), bottom = y(Math.min(v, 0));
-    const fill = highlightLast && i === values.length - 1 ? AMBER : (v < 0 ? RED : color);
-    out += `<rect x="${(cx - barW / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${barW}" height="${Math.max(1, bottom - top).toFixed(1)}" rx="3" fill="${fill}"><title>${esc(labels[i])}: ${esc(fmtTick(v))}</title></rect>`;
-    out += `<text x="${cx}" y="${height - 8}" text-anchor="middle" font-size="11" fill="${AXIS_TEXT}">${esc(labels[i])}</text>`;
+    const fill = highlightLast && i === values.length - 1 ? AMBER : color;
+    out += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, bottom - top).toFixed(1)}" rx="3" fill="${fill}"><title>${esc(labels[i])}: ${esc(valueFmt(v))}</title></rect>`;
+    out += `<text x="${cx}" y="${height - 7}" class="tick" text-anchor="middle">${esc(labels[i])}</text>`;
   });
   out += "</svg>";
   return out;
 }
 
-// Tiny sparkline for KPI cards.
+// Tiny inline trend line for KPI cards.
 export function sparkline(values, color = TEAL, width = 150, height = 34) {
   const min = Math.min(...values), max = Math.max(...values);
   const span = max - min || 1;
-  const pts = values.map((v, i) => {
-    const px = 3 + (i / (values.length - 1)) * (width - 6);
-    const py = 3 + (1 - (v - min) / span) * (height - 6);
-    return `${px.toFixed(1)},${py.toFixed(1)}`;
-  }).join(" ");
+  const pts = values.map((v, i) => `${((i / (values.length - 1)) * (width - 6) + 3).toFixed(1)},${(height - 4 - ((v - min) / span) * (height - 9)).toFixed(1)}`).join(" ");
   const last = pts.split(" ").pop().split(",");
-  return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0]}" cy="${last[1]}" r="3" fill="${color}"/></svg>`;
+  return `<svg viewBox="0 0 ${width} ${height}" class="spark" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0]}" cy="${last[1]}" r="2.6" fill="${color}"/></svg>`;
 }
 
-// Horizontal bar chart for ranked lists (provinces). rows: [{label, value, note}]
-export function hBarChart({ rows, width = 640, barH = 20, gap = 8, color = TEAL, valueFmt = (v) => fmtTick(v) }) {
-  const labelW = 150, valueW = 86;
-  const plotW = width - labelW - valueW;
+// Horizontal bars: rows [{label, value}], value formatted by valueFmt.
+export function hBarChart({ rows, width = 640, barH = 20, gap = 8, color = TEAL, valueFmt = fmtTick }) {
+  const labelW = 150, valW = 74;
+  const iw = width - labelW - valW;
   const max = Math.max(...rows.map((r) => r.value), 1);
-  const height = rows.length * (barH + gap) + 6;
-  let out = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="ranked bar chart">`;
+  const height = rows.length * (barH + gap) + 4;
+  let out = `<svg viewBox="0 0 ${width} ${height}" role="img" class="chart" preserveAspectRatio="xMidYMid meet">`;
   rows.forEach((r, i) => {
-    const yTop = 3 + i * (barH + gap);
-    const w = Math.max(2, (r.value / max) * plotW);
-    out += `<text x="${labelW - 8}" y="${yTop + barH - 6}" text-anchor="end" font-size="12" fill="${INK}">${esc(r.label)}</text>`;
-    out += `<rect x="${labelW}" y="${yTop}" width="${w.toFixed(1)}" height="${barH}" rx="4" fill="${r.color || color}"><title>${esc(r.label)}: ${esc(valueFmt(r.value))}</title></rect>`;
-    out += `<text x="${labelW + w + 7}" y="${yTop + barH - 6}" font-size="12" font-weight="700" fill="${INK}">${esc(valueFmt(r.value))}</text>`;
+    const y = 2 + i * (barH + gap);
+    const w = Math.max(2, (r.value / max) * iw);
+    out += `<text x="${labelW - 8}" y="${y + barH / 2 + 4}" class="tick" text-anchor="end">${esc(r.label)}</text>`;
+    out += `<rect x="${labelW}" y="${y}" width="${w.toFixed(1)}" height="${barH}" rx="3" fill="${r.color || color}"><title>${esc(r.label)}: ${esc(valueFmt(r.value))}</title></rect>`;
+    out += `<text x="${labelW + w + 7}" y="${y + barH / 2 + 4}" class="barval">${esc(valueFmt(r.value))}</text>`;
   });
   out += "</svg>";
   return out;
 }
 
-// Donut chart for shares. slices: [{label, value, color}]
-export function donutChart({ slices, size = 210, centerTop = "", centerBottom = "" }) {
-  const total = slices.reduce((a, s) => a + s.value, 0) || 1;
-  const cx = size / 2, cy = size / 2, r = size / 2 - 8, inner = r * 0.58;
-  let angle = -Math.PI / 2;
-  let out = `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="share chart">`;
-  for (const s of slices) {
-    const sweep = (s.value / total) * Math.PI * 2;
-    const a0 = angle, a1 = angle + sweep;
-    const x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0);
-    const x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
-    const xi1 = cx + inner * Math.cos(a1), yi1 = cy + inner * Math.sin(a1);
-    const xi0 = cx + inner * Math.cos(a0), yi0 = cy + inner * Math.sin(a0);
-    const large = sweep > Math.PI ? 1 : 0;
-    out += `<path d="M ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} L ${xi1.toFixed(1)} ${yi1.toFixed(1)} A ${inner} ${inner} 0 ${large} 0 ${xi0.toFixed(1)} ${yi0.toFixed(1)} Z" fill="${s.color}"><title>${esc(s.label)}: ${esc(fmtTick(s.value))}%</title></path>`;
-    angle = a1;
-  }
-  if (centerTop) out += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="19" font-weight="700" fill="${INK}" font-family="Georgia, serif">${esc(centerTop)}</text>`;
-  if (centerBottom) out += `<text x="${cx}" y="${cy + 17}" text-anchor="middle" font-size="11" fill="${AXIS_TEXT}">${esc(centerBottom)}</text>`;
+// Paired horizontal bars for the compare view: rows [{label, a, b}] with two
+// series colours; a dashed marker shows an optional reference value.
+export function compareBars({ rows, width = 680, barH = 13, gap = 16, colorA = TEAL, colorB = AMBER, valueFmt = fmtTick }) {
+  const labelW = 132, valW = 150;
+  const iw = width - labelW - valW;
+  const height = rows.length * (barH * 2 + gap) + 6;
+  let out = `<svg viewBox="0 0 ${width} ${height}" role="img" class="chart" preserveAspectRatio="xMidYMid meet">`;
+  rows.forEach((r, i) => {
+    const y = 3 + i * (barH * 2 + gap);
+    const max = Math.max(r.a, r.b, r.ref || 0, 1);
+    const wa = Math.max(2, (r.a / max) * iw);
+    const wb = Math.max(2, (r.b / max) * iw);
+    out += `<text x="${labelW - 8}" y="${y + barH + 3}" class="tick" text-anchor="end">${esc(r.label)}</text>`;
+    out += `<rect x="${labelW}" y="${y}" width="${wa.toFixed(1)}" height="${barH}" rx="3" fill="${colorA}"><title>${esc(r.label)}: ${esc(valueFmt(r.a))}</title></rect>`;
+    out += `<rect x="${labelW}" y="${y + barH + 3}" width="${wb.toFixed(1)}" height="${barH}" rx="3" fill="${colorB}"><title>${esc(r.label)}: ${esc(valueFmt(r.b))}</title></rect>`;
+    out += `<text x="${labelW + wa + 7}" y="${y + barH - 2}" class="barval">${esc(valueFmt(r.a))}</text>`;
+    out += `<text x="${labelW + wb + 7}" y="${y + barH * 2 + 1}" class="barval">${esc(valueFmt(r.b))}</text>`;
+    if (r.ref !== undefined && r.ref !== null) {
+      const xr = labelW + (r.ref / max) * iw;
+      out += `<line x1="${xr.toFixed(1)}" y1="${y - 2}" x2="${xr.toFixed(1)}" y2="${y + barH * 2 + 5}" class="refline"><title>National average: ${esc(valueFmt(r.ref))}</title></line>`;
+    }
+  });
   out += "</svg>";
   return out;
 }
 
-export const CHART_COLORS = { TEAL, AMBER, RED, INK };
+// Donut with centre label. slices: [{label, value, color}]
+export function donutChart({ slices, size = 210, centerTop = "", centerBottom = "" }) {
+  const total = slices.reduce((s, x) => s + x.value, 0) || 1;
+  const cx = size / 2, cy = size / 2, r = size / 2 - 14, w = 30;
+  let angle = -Math.PI / 2;
+  let out = `<svg viewBox="0 0 ${size} ${size}" role="img" class="chart donut" preserveAspectRatio="xMidYMid meet">`;
+  for (const s of slices) {
+    const sweep = (s.value / total) * Math.PI * 2;
+    const x1 = cx + r * Math.cos(angle), y1 = cy + r * Math.sin(angle);
+    const x2 = cx + r * Math.cos(angle + sweep), y2 = cy + r * Math.sin(angle + sweep);
+    const large = sweep > Math.PI ? 1 : 0;
+    out += `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${s.color}" stroke-width="${w}"><title>${esc(s.label)}: ${esc(fmtTick(s.value))}</title></path>`;
+    angle += sweep;
+  }
+  if (centerTop) out += `<text x="${cx}" y="${cy - 2}" class="donut-top" text-anchor="middle">${esc(centerTop)}</text>`;
+  if (centerBottom) out += `<text x="${cx}" y="${cy + 16}" class="donut-bottom" text-anchor="middle">${esc(centerBottom)}</text>`;
+  out += "</svg>";
+  return out;
+}

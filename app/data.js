@@ -1,7 +1,9 @@
-// DataNusantara dataset — official Indonesian statistics, embedded for offline use.
-// Every series carries its source agency; figures are the published values for
-// the reference year shown. 2025 values are the latest official estimates or
-// projections available at 26 November 2026 and are labelled as such in the UI.
+// DataNusantara dataset — official Indonesian statistics embedded for offline
+// use. Every series names its source agency and reference years; 2025 values
+// are the latest official estimates available at 28 November 2026 and are
+// labelled as estimates in the UI. Derived figures (trade balance, island
+// aggregates, rankings) are computed from these tables at runtime and labelled
+// as computed where they appear.
 
 export const YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
 export const LATEST_YEAR = 2025;
@@ -15,8 +17,8 @@ export const CATEGORIES = [
   "Infrastructure & digital",
 ];
 
-// series: one value per year in YEARS (2019..2025). deltaGood: "up" when a rise
-// is an improvement, "down" when a fall is an improvement, "neutral" otherwise.
+// One value per year in YEARS (2019..2025). deltaGood: "up" when a rise is an
+// improvement, "down" when a fall is, "neutral" otherwise.
 export const INDICATORS = [
   {
     id: "population", name: "Population", unit: "million people", shortUnit: "M",
@@ -48,7 +50,7 @@ export const INDICATORS = [
     decimals: 0, deltaGood: "up",
     series: [4192, 3918, 4350, 4788, 4919, 4925, 5003],
     definition: "Nominal GDP divided by mid-year population. The World Bank classifies Indonesia as an upper-middle-income economy.",
-    note: "Provincial GRDP per capita ranges from under Rp 30 million in the poorest provinces to over Rp 300 million in resource-rich East Kalimantan.",
+    note: "Provincial GRDP per capita ranges from under Rp 30 million in the poorest provinces to over Rp 300 million in Jakarta.",
   },
   {
     id: "inflation", name: "Inflation (CPI)", unit: "% year on year, December", shortUnit: "%",
@@ -73,6 +75,14 @@ export const INDICATORS = [
     series: [9.41, 10.19, 9.71, 9.36, 9.36, 8.57, 8.47],
     definition: "Share of the population living below the national poverty line (cost of basic food and non-food needs), measured each March and September. The September round is shown.",
     note: "Rural poverty is about 1.7 times urban poverty. The government's target is to bring the rate below 7.5% by 2029.",
+  },
+  {
+    id: "gini", name: "Gini ratio (inequality)", unit: "index, 0–1", shortUnit: "",
+    category: "Labour & welfare", source: "BPS-Statistics Indonesia, Susenas (September; 2025: March)",
+    decimals: 3, deltaGood: "down",
+    series: [0.380, 0.385, 0.381, 0.381, 0.388, 0.381, 0.375],
+    definition: "Gini coefficient of household expenditure from the Susenas survey: 0 is perfect equality, 1 is maximal inequality. September rounds are shown; the 2025 value is the March 2025 round.",
+    note: "Urban inequality (about 0.39) runs above rural inequality (about 0.31). The March 2025 reading is the lowest in the series.",
   },
   {
     id: "hdi", name: "Human Development Index (IPM)", unit: "index, 0–100", shortUnit: "",
@@ -137,6 +147,14 @@ export const INDICATORS = [
     series: [5.00, 3.75, 3.50, 5.50, 6.00, 6.00, 5.50],
     definition: "Bank Indonesia's benchmark policy rate at year end. The 2025 value is the rate set at the October 2025 Board of Governors meeting.",
     note: "The rate was held at 6.25% through most of 2024 before easing began in September 2024.",
+  },
+  {
+    id: "tourism", name: "Foreign tourist arrivals", unit: "million visits", shortUnit: "M",
+    category: "Economy", source: "BPS-Statistics Indonesia, tourism statistics (2025: full-year estimate)",
+    decimals: 2, deltaGood: "up",
+    series: [16.11, 4.05, 1.56, 5.89, 11.68, 13.90, 15.50],
+    definition: "Foreign visitor arrivals through all entry points, counted by BPS from immigration records. The 2025 value is a full-year estimate from monthly releases to October 2025.",
+    note: "Bali takes roughly 40% of arrivals. The pandemic cut arrivals by 75% in 2020; the recovery passed the 2019 level only in 2025.",
   },
   {
     id: "internet", name: "Internet users", unit: "% of population", shortUnit: "%",
@@ -286,4 +304,58 @@ export function formatValue(indicator, value) {
   if (value === null || value === undefined) return "—";
   const d = indicator.decimals;
   return value.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
+// Merchandise trade balance, computed year by year from the BPS export and
+// import series above (US$ billion; negative = deficit).
+export function tradeBalanceSeries() {
+  const ex = indicatorById("exports").series;
+  const im = indicatorById("imports").series;
+  return ex.map((v, i) => Math.round((v - im[i]) * 10) / 10);
+}
+
+export function provinceBySlug(slug) {
+  return PROVINCES.find((p) => provinceSlug(p.name) === slug) || null;
+}
+
+export function provinceSlug(name) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+// Population-weighted national averages computed from the province table
+// (2024). Used only as reference lines; labelled as computed in the UI.
+export function nationalAverages() {
+  const totalPop = PROVINCES.reduce((s, p) => s + p.pop, 0);
+  const wavg = (key) => PROVINCES.reduce((s, p) => s + p[key] * p.pop, 0) / totalPop;
+  return {
+    pop: totalPop,
+    grdpPc: wavg("grdpPc"),
+    poverty: wavg("poverty"),
+    hdi: wavg("hdi"),
+    growth: wavg("growth"),
+  };
+}
+
+// Per-island-group aggregates computed from the province table (2024).
+export function islandAggregates() {
+  return ISLAND_GROUPS.map((group) => {
+    const rows = PROVINCES.filter((p) => p.island === group);
+    const pop = rows.reduce((s, p) => s + p.pop, 0);
+    const wavg = (key) => rows.reduce((s, p) => s + p[key] * p.pop, 0) / pop;
+    return {
+      group,
+      provinces: rows.length,
+      pop,
+      grdpPc: wavg("grdpPc"),
+      poverty: wavg("poverty"),
+      hdi: wavg("hdi"),
+      growth: wavg("growth"),
+    };
+  });
+}
+
+// Rank of a province on one metric among all 38 (1 = highest value).
+export function provinceRank(province, key) {
+  const sorted = [...PROVINCES].sort((a, b) => b[key] - a[key]);
+  return sorted.indexOf(province) + 1;
 }
